@@ -1,0 +1,1 @@
+EPAM Ketcher v3.21.0 standalone, verified upstream SHA-256.
