@@ -1,0 +1,49 @@
+name: Install pinned Ketcher standalone
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/install-ketcher.yml'
+permissions:
+  contents: write
+concurrency:
+  group: chemnotebook-ketcher-install
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+      - name: Download and verify official release
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/ketcher.zip" https://github.com/epam/ketcher/releases/download/v3.21.0/ketcher-standalone-3.21.0.zip
+          echo "215f5ac6cd280342df3ba3a4f8347e9b72c40ec5cc1e1e9fc2751de5b3e5c73c  $RUNNER_TEMP/ketcher.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/ketcher-unpacked"
+          unzip -q "$RUNNER_TEMP/ketcher.zip" -d "$RUNNER_TEMP/ketcher-unpacked"
+          python3 - <<'PY'
+          import os, pathlib, shutil
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'ketcher-unpacked'
+          choices=sorted(p.rglob('index.html'),key=lambda q:len(q.parts))
+          assert choices, 'Release has no index.html'
+          src=choices[0].parent
+          dest=pathlib.Path('ChemNotebook/ketcher')
+          dest.mkdir(parents=True,exist_ok=True)
+          shutil.copytree(src,dest,dirs_exist_ok=True)
+          assert (dest/'index.html').is_file()
+          (dest/'CHEMNOTEBOOK-VERSION.txt').write_text('EPAM Ketcher v3.21.0 standalone, verified upstream SHA-256.\n')
+          PY
+          curl --fail --location --retry 3 --output ChemNotebook/ketcher/UPSTREAM-LICENSE.txt https://raw.githubusercontent.com/epam/ketcher/v3.21.0/LICENSE
+      - name: Commit only Ketcher static assets
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ChemNotebook/ketcher
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Vendor verified Ketcher standalone 3.21.0"
+          git pull --rebase origin main
+          git push origin HEAD:main
